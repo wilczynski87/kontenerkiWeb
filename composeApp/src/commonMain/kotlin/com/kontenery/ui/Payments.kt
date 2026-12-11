@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,26 +23,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Alignment.Companion.CenterVertically
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.kontenery.ledger.ClientLedger
+import com.kontenery.ledger.buildClientLedger
+import com.kontenery.ledger.invoiceLedgerEvent
+import com.kontenery.ledger.openingCentsFromApiBalance
+import com.kontenery.ledger.paymentLedgerEvent
+import com.kontenery.ledger.toPolishAmount
 import com.kontenery.model.Client
 import com.kontenery.model.Payment
 import com.kontenery.model.enums.CurrentScreen
 import com.kontenery.model.enums.WindowWidthSizeClass
-import com.kontenery.model.enums.balanceToDate
 import com.kontenery.model.enums.now
-import com.kontenery.model.enums.startOfCurrentYear
 import com.kontenery.model.invoice.Invoice
 import com.kontenery.service.ParkingAppViewModel
 import com.kontenery.util.formatLocalDate
-import com.kontenery.util.to2Decimals
-import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.number
-import kotlinx.datetime.plus
 
 @Composable
 fun PaymentsMenu(
@@ -53,13 +53,17 @@ fun PaymentsMenu(
 
     val client: Client? = state.client
     val invoices: List<Invoice> = state.invoices
-    val payments: List<Payment> = state.payments
+    val payments: List<Payment> = state.payments.filter { payment ->
+        val ownerId = payment.fromClient?.id
+        ownerId == null || ownerId == client?.id
+    }
 
     val financeYear: Int = state.financeYear ?: LocalDate.now().year
-    val from = LocalDate.parse("${financeYear}-01-01")
-    val to = if (financeYear == LocalDate.now().year) LocalDate.balanceToDate()
-        else LocalDate.parse("${financeYear}-12-31")
     val prevYearsBalance = state.prevYearsBalance
+    val ledger = buildClientLedger(
+        events = invoices.mapNotNull(::invoiceLedgerEvent) + payments.map(::paymentLedgerEvent),
+        openingCents = openingCentsFromApiBalance(prevYearsBalance?.totalBalance),
+    )
 
     LazyColumn(
         modifier = modifier
@@ -93,19 +97,12 @@ fun PaymentsMenu(
                             viewModel.changeFinanceYearPaymentsMenu(it)
                         }
                     )
-                    PaymentsTable(viewModel, invoices, payments, from, to)
+                    LedgerBalanceLine(
+                        label = if (financeYear == LocalDate.now().year) "Saldo" else "Saldo na koniec $financeYear",
+                        cents = ledger.closingCents,
+                    )
+                    ClientLedgerTable(viewModel, ledger)
                 }
-            }
-        }
-
-        // FOOTER
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = CenterVertically,
-                horizontalArrangement = Arrangement.End
-            ) {
-                PaymentsFooter(prevYearsBalance?.to?.year, prevYearsBalance?.documentBalance, prevYearsBalance?.income, prevYearsBalance?.totalBalance)
             }
         }
 
@@ -146,268 +143,158 @@ fun PaymentsMenu(
     }
 }
 
+
 @Composable
-fun PaymentsTable(
-    viewModel : ParkingAppViewModel,
-    invoices: List<Invoice>,
-    payments: List<Payment>,
-    from: LocalDate = LocalDate.startOfCurrentYear(),
-    to: LocalDate = LocalDate.now()
-){
-    val columnWeight = listOf(1f, 1f, 1f, 1f)
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-
-        PaymentsTableHeader(weights = columnWeight)
-        PaymentsTableFooter(
-            weights = columnWeight,
-            invoices = invoices,
-            payments = payments,
-        )
-        PaymentsTableRows(
-            viewModel = viewModel,
-            weights = columnWeight,
-            invoices = invoices,
-            payments = payments,
-            from = from,
-            to = to,
+fun LedgerBalanceLine(label: String, cents: Long) {
+    val color = when {
+        cents > 0L -> MaterialTheme.colorScheme.error
+        cents < 0L -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(text = label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(
+            text = cents.toPolishAmount(),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = color,
         )
     }
 }
 
+private val ledgerWeights = listOf(1.15f, 1.7f, 1.15f, 1.15f, 1.2f)
+
 @Composable
-fun PaymentsFooter(
-    year: Int?,
-    invoices: Double?,
-    payments: Double?,
-    total: Double?
+fun ClientLedgerTable(
+    viewModel: ParkingAppViewModel,
+    ledger: ClientLedger,
 ) {
-    val columnWeight = listOf(1f, 1f, 1f, 1f)
-    Row(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = if (year != null) "do $year" else "Historia",
-            modifier = Modifier
-                .weight(columnWeight[0])
-                .padding(4.dp), style = MaterialTheme.typography.bodyMedium
-        )
-        Text(
-            text = "${invoices ?: " - "}",
-            modifier = Modifier
-                .weight(columnWeight[0])
-                .padding(4.dp), style = MaterialTheme.typography.bodyMedium
-        )
-        Text(
-            text = "${payments ?: " - "}",
-            modifier = Modifier
-                .weight(columnWeight[0])
-                .padding(4.dp), style = MaterialTheme.typography.bodyMedium
-        )
-        Text(
-            text = "${total ?: " - "}",
-            modifier = Modifier
-                .weight(columnWeight[0])
-                .padding(4.dp), style = MaterialTheme.typography.bodyMedium
+    Column(modifier = Modifier.fillMaxWidth()) {
+        LedgerHeader()
+        if (ledger.months.isEmpty()) {
+            Text(
+                text = "Brak faktur i wpłat w tym roku.",
+                modifier = Modifier.padding(4.dp),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        ledger.months.forEach { month ->
+            LedgerMonthHeader(viewModel, month)
+            month.rows.forEach { row ->
+                LedgerCells(
+                    values = listOf(
+                        formatLocalDate(row.date),
+                        row.description,
+                        row.invoiceCents?.toPolishAmount().orEmpty(),
+                        row.paymentCents?.toPolishAmount().orEmpty(),
+                        row.balanceCents.toPolishAmount(),
+                    ),
+                    saldoCents = row.balanceCents,
+                    onClick = { viewModel.updateForDate(row.date) },
+                )
+                HorizontalDivider(thickness = 1.dp)
+            }
+        }
+        HorizontalDivider(thickness = 1.dp)
+        LedgerCells(
+            values = listOf("", "Saldo", "", "", ledger.closingCents.toPolishAmount()),
+            bold = true,
+            saldoCents = ledger.closingCents,
         )
     }
 }
 
 @Composable
-fun PaymentsTableHeader(
-    weights: List<Float>,
-){
-    val values = listOf("Data", "Faktura:", "Płatność:", "Suma:")
+private fun LedgerHeader() {
+    LedgerCells(
+        values = listOf("Data", "Co", "Faktura", "Wpłata", "Saldo"),
+        bold = true,
+    )
+}
 
-    Row(modifier = Modifier.fillMaxWidth()) {
+@Composable
+private fun LedgerMonthHeader(
+    viewModel: ParkingAppViewModel,
+    month: com.kontenery.ledger.LedgerMonth,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable {
+                viewModel.updateForDate(LocalDate(month.year, month.month, 1))
+            }
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = month.title,
+            modifier = Modifier
+                .weight(ledgerWeights[0] + ledgerWeights[1])
+                .padding(4.dp),
+            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        AmountCell(month.invoiceSumCents.toPolishAmount(), ledgerWeights[2], bold = true)
+        AmountCell(month.paymentSumCents.toPolishAmount(), ledgerWeights[3], bold = true)
+        AmountCell("", ledgerWeights[4], bold = true)
+    }
+}
+
+@Composable
+private fun LedgerCells(
+    values: List<String>,
+    bold: Boolean = false,
+    saldoCents: Long? = null,
+    onClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         values.forEachIndexed { index, value ->
+            val alignEnd = index >= 2
+            val color = if (index == 4 && saldoCents != null && saldoCents > 0L) {
+                MaterialTheme.colorScheme.error
+            } else if (index == 4 && saldoCents != null && saldoCents < 0L) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            }
             Text(
                 text = value,
                 modifier = Modifier
-                    .weight(weights.getOrElse(index) { 1f })
-                    .padding(4.dp)
-                , style = MaterialTheme.typography.bodyLarge
+                    .weight(ledgerWeights.getOrElse(index) { 1f })
+                    .padding(4.dp),
+                textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
+                fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+                color = color,
+                style = MaterialTheme.typography.bodyMedium,
             )
         }
     }
 }
 
 @Composable
-fun PaymentsTableRows(
-    viewModel: ParkingAppViewModel,
-    weights: List<Float>,
-    invoices: List<Invoice>,
-    payments: List<Payment>,
-    from: LocalDate = LocalDate.startOfCurrentYear(),
-    to: LocalDate = LocalDate.now()
-){
-    val months = listOf("Styczeń", "Luty", "Marzec", "Kwiecień", "Maj", "Czerwiec", "Lipiec", "Sierpień", "Wrzesień", "Październik", "Listopad", "Grudzień")
-
-    val counter: List<Int> = monthsBetween(from, to)
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        counter.forEach { monthNum ->
-            val monthInvoices = invoicesInMonth(monthNum, invoices)
-            val monthPayments = paymentsInMonth(monthNum, payments)
-            val sumRow: Double = calculateSum(monthInvoices, monthPayments)
-            val rowColor: Color = if(sumRow < 0) Color.hsl(360f, 1f, 0.6f, 0.85f,)
-                else if(sumRow > 0) Color.hsl(120f, 1f, 0.6f, 0.85f)
-                else Color.Black
-
-            Row(modifier = Modifier
-                .padding(1.dp)
-                .clickable {
-                    viewModel.updateForDate(LocalDate(year = from.year, month = monthNum, day = 1))
-                }
-            ) {
-                // data:
-                Text(
-                    text = "${months[monthNum - 1]} $monthNum",
-                    modifier = Modifier
-                        .weight(weights[0])
-                        .padding(4.dp), style = MaterialTheme.typography.bodyMedium
-                )
-                // faktura:
-                if(monthInvoices.isNotEmpty()) {
-                    ListInvoices(monthInvoices, Modifier.weight(weights[1]).padding(1.dp))
-                } else {
-                    Text(
-                        text = "-",
-                        modifier = Modifier
-                            .weight(weights[1])
-                            .padding(4.dp), style = MaterialTheme.typography.bodyMedium)
-                }
-                // płatność:
-                if(monthPayments.isNotEmpty()) {
-                    ListPayments(monthPayments, Modifier.weight(weights[2]).padding(1.dp))
-                } else {
-                    Text(
-                        text = "-",
-                        modifier = Modifier
-                            .weight(weights[2])
-                            .padding(4.dp), style = MaterialTheme.typography.bodyMedium)
-                }
-                // suma:
-                if(monthPayments.isNotEmpty() || monthInvoices.isNotEmpty()) {
-                    Text(
-                        // TODO: poprawić kalkulacje
-                        text = sumRow.to2Decimals(),
-                        modifier = Modifier
-                            .weight(weights[3])
-                            .padding(4.dp), style = MaterialTheme.typography.bodyMedium
-                            .copy(color = rowColor)
-
-                    )
-                } else {
-                    Text(
-                        text = "-",
-                        modifier = Modifier
-                            .weight(weights[3])
-                            .padding(4.dp), style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-            }
-            HorizontalDivider(thickness = 1.dp)
-        }
-    }
+private fun RowScope.AmountCell(text: String, weight: Float, bold: Boolean) {
+    Text(
+        text = text,
+        modifier = Modifier
+            .weight(weight)
+            .padding(4.dp),
+        textAlign = TextAlign.End,
+        fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+        style = MaterialTheme.typography.bodyMedium,
+    )
 }
 
-fun calculateSum(invoices: List<Invoice>, payments: List<Payment>): Double {
-    val invoicesSum = invoices.sumOf { (it.priceWithVatSum ?: it.priceSum)?.toDoubleOrNull() ?: 0.0 }
-    val paymentsSum = payments.sumOf { it.amount }
-    return (paymentsSum - invoicesSum)
-}
-
-@Composable
-fun ListInvoices(
-    invoices: List<Invoice>,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier,
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.Start,
-    ) {
-        for(invoice in invoices) {
-            Column(modifier = Modifier,
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = invoice.invoiceNumber.toString(),
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Text(
-                    text = (invoice.priceWithVatSum ?: invoice.priceSum).toString(),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-        }
-    }
-}
-@Composable
-fun ListPayments(
-    payments: List<Payment>,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier,
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.Start,
-    ) {
-        for(payment in payments) {
-            val date = payment.date
-            val formattedDate = formatLocalDate(date)
-            Column(modifier = Modifier,
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = formattedDate,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Text(
-                    text = payment.amount.toString(),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun PaymentsTableFooter(
-    weights: List<Float>,
-    invoices: List<Invoice>,
-    payments: List<Payment>,
-){
-    val sumInvoices = invoices.sumOf { (it.priceWithVatSum ?: it.priceSum)?.toDoubleOrNull() ?: 0.0 }
-    val sumPayments = payments.sumOf { it.amount }
-    Row(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "Suma",
-            modifier = Modifier
-                .weight(weights[0])
-                .padding(4.dp), style = MaterialTheme.typography.bodyMedium
-        )
-        Text(
-            text = sumInvoices.to2Decimals(),
-            modifier = Modifier
-                .weight(weights[1])
-                .padding(4.dp), style = MaterialTheme.typography.bodyMedium
-        )
-        Text(
-            text = sumPayments.to2Decimals(),
-            modifier = Modifier
-                .weight(weights[2])
-                .padding(4.dp), style = MaterialTheme.typography.bodyMedium
-        )
-        Text(
-            text = (sumPayments - sumInvoices).to2Decimals(),
-            modifier = Modifier
-                .weight(weights[3])
-                .padding(4.dp), style = MaterialTheme.typography.bodyMedium
-            , color = if((sumPayments - sumInvoices) < 0) MaterialTheme.colorScheme.error else Color.Green
-        )
-    }
-    HorizontalDivider()
-}
 
 @Composable
 fun ClientLinkName(
@@ -429,26 +316,4 @@ fun ClientLinkName(
             , style = MaterialTheme.typography.headlineMedium
         )
     }
-}
-
-fun monthsBetween(from: LocalDate = LocalDate.startOfCurrentYear(), to: LocalDate = LocalDate.now()): List<Int> {
-    require(from <= to ) { "Start date must be before or equal to end date" }
-
-    val months = mutableListOf<Int>()
-    var current = from
-
-    while (current <= to) {
-        months.add(current.month.number)
-        current = current.plus(1, DateTimeUnit.MONTH)
-    }
-    months.reverse()
-
-    return months
-}
-
-fun invoicesInMonth(month: Int, invoices: List<Invoice>): List<Invoice> {
-    return invoices.filter { it.invoiceDate?.month?.number == month }
-}
-fun paymentsInMonth(month: Int, payments: List<Payment>): List<Payment> {
-    return payments.filter { it.date.month.number == month }
 }

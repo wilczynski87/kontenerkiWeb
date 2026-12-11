@@ -26,6 +26,8 @@ class ApiPayments(
         parameter("clientId", clientId)
         parameter("from", from)
         parameter("to", to)
+        parameter("page", 0)
+        parameter("size", 1000)
     }.body()
 
     suspend fun postPayment(
