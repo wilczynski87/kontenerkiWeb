@@ -17,7 +17,7 @@ class ClientLedgerTest {
     }
 
     @Test
-    fun invoiceRaisesBalanceAndPaymentLowersIt() {
+    fun invoiceLowersBalanceAndPaymentRaisesIt() {
         val ledger = buildClientLedger(
             events = listOf(
                 event(LocalDate(2025, 9, 5), LedgerKind.INVOICE, "faktura 5/9/2025", 156825),
@@ -35,17 +35,21 @@ class ClientLedgerTest {
         assertEquals(200000L, ledger.months[1].paymentSumCents)
 
         val september = ledger.months[0].rows
-        assertEquals(156825L, september[0].balanceCents)
+        assertEquals(-156825L, september[0].balanceCents)
         assertEquals(156825L, september[0].invoiceCents)
         assertNull(september[0].paymentCents)
-        assertEquals(106825L, september[1].balanceCents)
+        assertEquals(-106825L, september[1].balanceCents)
         assertNull(september[1].invoiceCents)
         assertEquals(50000L, september[1].paymentCents)
+        assertEquals(-106825L, ledger.months[0].balanceCents)
+        assertEquals(LedgerBalanceTone.NEGATIVE, ledgerBalanceTone(ledger.months[0].balanceCents))
 
         val october = ledger.months[1].rows.single()
-        assertEquals(-93175L, october.balanceCents)
+        assertEquals(93175L, october.balanceCents)
         assertEquals(ledger.closingCents, october.balanceCents)
-        assertEquals("-931,75", october.balanceCents.toPolishAmount())
+        assertEquals(93175L, ledger.months[1].balanceCents)
+        assertEquals(LedgerBalanceTone.POSITIVE, ledgerBalanceTone(ledger.months[1].balanceCents))
+        assertEquals("931,75", october.balanceCents.toPolishAmount())
     }
 
     @Test
@@ -58,10 +62,12 @@ class ClientLedgerTest {
             ),
         )
 
-        assertEquals(60000L, ledger.openingCents)
-        assertEquals(80000L, ledger.months[0].rows.single().balanceCents)
-        assertEquals(-20000L, ledger.months[1].rows.single().balanceCents)
-        assertEquals(ledger.closingCents, -20000L)
+        assertEquals(-60000L, ledger.openingCents)
+        assertEquals(-80000L, ledger.months[0].rows.single().balanceCents)
+        assertEquals(-80000L, ledger.months[0].balanceCents)
+        assertEquals(20000L, ledger.months[1].rows.single().balanceCents)
+        assertEquals(20000L, ledger.months[1].balanceCents)
+        assertEquals(ledger.closingCents, 20000L)
     }
 
     @Test
@@ -74,13 +80,15 @@ class ClientLedgerTest {
         )
         val rows = ledger.months.single().rows
         assertEquals("faktura 1/3/2026", rows[0].description)
-        assertEquals(10000L, rows[0].balanceCents)
+        assertEquals(-10000L, rows[0].balanceCents)
         assertEquals("gotówka", rows[1].description)
         assertEquals(0L, rows[1].balanceCents)
+        assertEquals(0L, ledger.months.single().balanceCents)
+        assertEquals(LedgerBalanceTone.NEUTRAL, ledgerBalanceTone(ledger.months.single().balanceCents))
     }
 
     @Test
-    fun negativeTransferIncreasesBalance() {
+    fun negativeTransferLowersBalance() {
         val ledger = buildClientLedger(
             events = listOf(
                 event(LocalDate(2026, 4, 1), LedgerKind.PAYMENT, "zaliczenie", -15000),
@@ -89,7 +97,8 @@ class ClientLedgerTest {
         val row = ledger.months.single().rows.single()
         assertEquals(-15000L, row.paymentCents)
         assertNull(row.invoiceCents)
-        assertEquals(15000L, row.balanceCents)
+        assertEquals(-15000L, row.balanceCents)
+        assertEquals(LedgerBalanceTone.NEGATIVE, ledgerBalanceTone(ledger.months.single().balanceCents))
     }
 
     @Test

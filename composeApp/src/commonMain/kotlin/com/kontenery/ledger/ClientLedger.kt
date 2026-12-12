@@ -33,7 +33,7 @@ data class LedgerEvent(
     val date: LocalDate,
     val kind: LedgerKind,
     val description: String,
-    /** Należność albo wpłata. Wpłata dodatnia zmniejsza saldo, ujemna (zaliczenie) je zwiększa. */
+    /** Należność albo wpłata. Faktura odejmuje tę kwotę od salda, wpłata ją dodaje. */
     val amountCents: Long,
 )
 
@@ -51,8 +51,22 @@ data class LedgerMonth(
     val title: String,
     val invoiceSumCents: Long,
     val paymentSumCents: Long,
+    /** Saldo po ostatniej operacji tego miesiąca. Narastające, nie zerowane. */
+    val balanceCents: Long,
     val rows: List<LedgerRow>,
 )
+
+enum class LedgerBalanceTone {
+    POSITIVE,
+    NEGATIVE,
+    NEUTRAL,
+}
+
+fun ledgerBalanceTone(cents: Long): LedgerBalanceTone = when {
+    cents > 0L -> LedgerBalanceTone.POSITIVE
+    cents < 0L -> LedgerBalanceTone.NEGATIVE
+    else -> LedgerBalanceTone.NEUTRAL
+}
 
 data class ClientLedger(
     val openingCents: Long,
@@ -60,9 +74,9 @@ data class ClientLedger(
     val closingCents: Long,
 )
 
-/** Saldo API to wpłaty minus należności. W księdze faktura zwiększa saldo, więc znak jest odwrotny. */
+/** Saldo API to wpłaty minus należności, tak samo jak księga. */
 fun openingCentsFromApiBalance(totalBalance: Double?): Long =
-    -(totalBalance?.toCents() ?: 0L)
+    totalBalance?.toCents() ?: 0L
 
 fun Double.toCents(): Long = round(this * 100.0).toLong()
 
@@ -99,11 +113,11 @@ fun buildClientLedger(
         if (event.kind == LedgerKind.INVOICE) {
             invoiceCents = event.amountCents
             paymentCents = null
-            balance += event.amountCents
+            balance -= event.amountCents
         } else {
             invoiceCents = null
             paymentCents = event.amountCents
-            balance -= event.amountCents
+            balance += event.amountCents
         }
         LedgerRow(
             date = event.date,
@@ -124,6 +138,7 @@ fun buildClientLedger(
                 title = polishMonthTitle(key.first, key.second),
                 invoiceSumCents = monthRows.sumOf { it.invoiceCents ?: 0L },
                 paymentSumCents = monthRows.sumOf { it.paymentCents ?: 0L },
+                balanceCents = monthRows.last().balanceCents,
                 rows = monthRows,
             )
         }

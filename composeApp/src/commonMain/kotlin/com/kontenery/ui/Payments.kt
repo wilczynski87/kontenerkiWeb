@@ -24,12 +24,15 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.kontenery.ledger.ClientLedger
+import com.kontenery.ledger.LedgerBalanceTone
 import com.kontenery.ledger.buildClientLedger
 import com.kontenery.ledger.invoiceLedgerEvent
+import com.kontenery.ledger.ledgerBalanceTone
 import com.kontenery.ledger.openingCentsFromApiBalance
 import com.kontenery.ledger.paymentLedgerEvent
 import com.kontenery.ledger.toPolishAmount
@@ -146,11 +149,7 @@ fun PaymentsMenu(
 
 @Composable
 fun LedgerBalanceLine(label: String, cents: Long) {
-    val color = when {
-        cents > 0L -> MaterialTheme.colorScheme.error
-        cents < 0L -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurface
-    }
+    val color = ledgerAmountColor(cents)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -232,18 +231,27 @@ private fun LedgerMonthHeader(
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val headerColor = ledgerAmountColor(month.balanceCents)
         Text(
             text = month.title,
             modifier = Modifier
                 .weight(ledgerWeights[0] + ledgerWeights[1])
                 .padding(4.dp),
             fontWeight = FontWeight.Bold,
+            color = headerColor,
             style = MaterialTheme.typography.bodyLarge,
         )
-        AmountCell(month.invoiceSumCents.toPolishAmount(), ledgerWeights[2], bold = true)
-        AmountCell(month.paymentSumCents.toPolishAmount(), ledgerWeights[3], bold = true)
+        AmountCell(month.invoiceSumCents.toPolishAmount(), ledgerWeights[2], bold = true, color = headerColor)
+        AmountCell(month.paymentSumCents.toPolishAmount(), ledgerWeights[3], bold = true, color = headerColor)
         AmountCell("", ledgerWeights[4], bold = true)
     }
+}
+
+@Composable
+private fun ledgerAmountColor(cents: Long): Color = when (ledgerBalanceTone(cents)) {
+    LedgerBalanceTone.POSITIVE -> Color(0xFF2E7D32)
+    LedgerBalanceTone.NEGATIVE -> Color(0xFFC62828)
+    LedgerBalanceTone.NEUTRAL -> MaterialTheme.colorScheme.onSurface
 }
 
 @Composable
@@ -261,10 +269,8 @@ private fun LedgerCells(
     ) {
         values.forEachIndexed { index, value ->
             val alignEnd = index >= 2
-            val color = if (index == 4 && saldoCents != null && saldoCents > 0L) {
-                MaterialTheme.colorScheme.error
-            } else if (index == 4 && saldoCents != null && saldoCents < 0L) {
-                MaterialTheme.colorScheme.primary
+            val color = if (index == 4 && saldoCents != null) {
+                ledgerAmountColor(saldoCents)
             } else {
                 MaterialTheme.colorScheme.onSurface
             }
@@ -283,7 +289,12 @@ private fun LedgerCells(
 }
 
 @Composable
-private fun RowScope.AmountCell(text: String, weight: Float, bold: Boolean) {
+private fun RowScope.AmountCell(
+    text: String,
+    weight: Float,
+    bold: Boolean,
+    color: Color = Color.Unspecified,
+) {
     Text(
         text = text,
         modifier = Modifier
@@ -291,6 +302,7 @@ private fun RowScope.AmountCell(text: String, weight: Float, bold: Boolean) {
             .padding(4.dp),
         textAlign = TextAlign.End,
         fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+        color = color,
         style = MaterialTheme.typography.bodyMedium,
     )
 }
