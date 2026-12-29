@@ -40,6 +40,7 @@ import com.kontenery.model.invoice.InvoiceFeature
 import com.kontenery.model.invoice.Position
 import com.kontenery.model.invoice.Subject
 import com.kontenery.model.invoice.Subject.Seller
+import com.kontenery.model.settlement.SettlementLastSendResponse
 import com.kontenery.ui.login.ServerConnectivity
 import com.kontenery.util.endOfYear
 import com.kontenery.util.getMonthFinanceFromString
@@ -1524,6 +1525,68 @@ class ParkingAppViewModel(
     fun toPaymentsMenu() {
         _state.update { currentState ->
             currentState.copy(currentScreen = CurrentScreen.PAYMENT_MENU)
+        }
+    }
+
+    fun loadSettlementMailStatus(clientId: Long) {
+        if (state.value.client?.id != null && state.value.client?.id != clientId) return
+        coroutineScope.launch {
+            try {
+                val status: SettlementLastSendResponse = ApiClientsService.settlement.lastSend(clientId)
+                if (state.value.client?.id != null && state.value.client?.id != clientId) return@launch
+                _state.update { currentState ->
+                    currentState.copy(lastSettlementMailSentAt = status.lastSentAt)
+                }
+            } catch (e: Exception) {
+                println("loadSettlementMailStatus nie udało się pobrać daty ostatniej wysyłki dla $clientId,\n $e")
+                _state.update { currentState ->
+                    currentState.copy(lastSettlementMailSentAt = null)
+                }
+            }
+        }
+    }
+
+    fun confirmSendSettlementMail() {
+        val clientId = state.value.client?.id ?: return
+        createConfirmationModal(
+            ModalData(
+                onDismissRequest = { closeConfirmationModal() },
+                onConfirmation = { sendSettlementMail(clientId, state.value.financeYear) },
+                dialogTitle = "Rozliczenie",
+                dialogText = "Czy utworzyć i wysłać mail z rozliczeniem do tego klienta?",
+            )
+        )
+    }
+
+    fun sendSettlementMail(clientId: Long, year: Int? = state.value.financeYear) {
+        coroutineScope.launch {
+            _state.update { currentState ->
+                currentState.copy(settlementMailSending = true)
+            }
+            ApiClientsService.settlement.send(clientId, year)
+                .onSuccess { result ->
+                    _state.update { currentState ->
+                        currentState.copy(
+                            lastSettlementMailSentAt = result.lastSentAt,
+                            settlementMailSending = false,
+                        )
+                    }
+                    showConfirmModal(
+                        dialogTitle = "Rozliczenie wysłane",
+                        dialogText = "Mail z rozliczeniem poszedł na ${result.recipient}.",
+                        onConfirmation = {},
+                    )
+                }
+                .onFailure { e ->
+                    _state.update { currentState ->
+                        currentState.copy(settlementMailSending = false)
+                    }
+                    showErrorModal(
+                        dialogTitle = "Rozliczenie NIE zostało wysłane",
+                        dialogText = e.message ?: "Nie udało się wysłać maila z rozliczeniem.",
+                        onConfirmation = {},
+                    )
+                }
         }
     }
 

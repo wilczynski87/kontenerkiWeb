@@ -13,14 +13,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Alignment.Companion.CenterVertically
 import androidx.compose.ui.Modifier
@@ -36,7 +41,9 @@ import com.kontenery.model.enums.now
 import com.kontenery.model.enums.startOfCurrentYear
 import com.kontenery.model.invoice.Invoice
 import com.kontenery.service.ParkingAppViewModel
+import com.kontenery.util.clientPaymentsBalance
 import com.kontenery.util.formatLocalDate
+import com.kontenery.util.lastSettlementMailDateLabel
 import com.kontenery.util.to2Decimals
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -54,6 +61,10 @@ fun PaymentsMenu(
     val client: Client? = state.client
     val invoices: List<Invoice> = state.invoices
     val payments: List<Payment> = state.payments
+
+    LaunchedEffect(client?.id) {
+        client?.id?.let { viewModel.loadSettlementMailStatus(it) }
+    }
 
     val financeYear: Int = state.financeYear ?: LocalDate.now().year
     val from = LocalDate.parse("${financeYear}-01-01")
@@ -107,6 +118,25 @@ fun PaymentsMenu(
             ) {
                 PaymentsFooter(prevYearsBalance?.to?.year, prevYearsBalance?.documentBalance, prevYearsBalance?.income, prevYearsBalance?.totalBalance)
             }
+        }
+
+        item {
+            val yearInvoices = invoices.sumOf { (it.priceWithVatSum ?: it.priceSum)?.toDoubleOrNull() ?: 0.0 }
+            val yearPayments = payments.sumOf { it.amount }
+            val balance = clientPaymentsBalance(
+                previousYearsBalance = prevYearsBalance?.totalBalance,
+                yearInvoices = yearInvoices,
+                yearPayments = yearPayments,
+            )
+            SettlementMailBalanceRow(
+                balance = balance,
+                lastSentAt = state.lastSettlementMailSentAt,
+                sending = state.settlementMailSending,
+                enabled = client?.id != null,
+                onSend = {
+                    client?.id?.let { viewModel.sendSettlementMail(it, financeYear) }
+                },
+            )
         }
 
         // 🔹 BUTTON
@@ -171,6 +201,72 @@ fun PaymentsTable(
             payments = payments,
             from = from,
             to = to,
+        )
+    }
+}
+
+@Composable
+fun SettlementMailBalanceRow(
+    balance: Double,
+    lastSentAt: String?,
+    sending: Boolean,
+    enabled: Boolean,
+    onSend: () -> Unit,
+) {
+    val balanceColor = when {
+        balance < 0 -> MaterialTheme.colorScheme.error
+        balance > 0 -> Color.Green
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    var confirmVisible by remember { mutableStateOf(false) }
+
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = "Saldo: ${balance.to2Decimals()}",
+            modifier = Modifier.align(CenterVertically),
+            style = MaterialTheme.typography.titleMedium,
+            color = balanceColor,
+        )
+        Button(
+            onClick = { confirmVisible = true },
+            enabled = enabled && !sending,
+            modifier = Modifier.align(CenterVertically),
+        ) {
+            Text(if (sending) "Wysyłanie…" else "Wyślij rozliczenie")
+        }
+        Text(
+            text = "Ostatnia wysyłka: ${lastSettlementMailDateLabel(lastSentAt)}",
+            modifier = Modifier.align(CenterVertically),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+
+    if (confirmVisible) {
+        AlertDialog(
+            onDismissRequest = { confirmVisible = false },
+            title = { Text("Rozliczenie") },
+            text = { Text("Czy utworzyć i wysłać mail z rozliczeniem do tego klienta?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmVisible = false
+                        onSend()
+                    }
+                ) {
+                    Text("Potwierdź")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmVisible = false }) {
+                    Text("Zamknij")
+                }
+            },
         )
     }
 }

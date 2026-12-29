@@ -73,6 +73,9 @@ data class ParkingAppState(
     val financeTable: List<TableRowFinance> = listOf(),
     /** MagazynkiFat: cron auto-send of periodic invoices (1st of month). null = not loaded yet. */
     val periodicAutoSendEnabled: Boolean? = null,
+    /** Data ostatniego maila z rozliczeniem dla bieżącego klienta. */
+    val lastSettlementMailSentAt: String? = null,
+    val settlementMailSending: Boolean = false,
 )
 
 data class SubmitContent(
