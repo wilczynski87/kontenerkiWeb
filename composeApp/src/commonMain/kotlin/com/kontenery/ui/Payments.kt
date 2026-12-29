@@ -14,15 +14,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Alignment.Companion.CenterVertically
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +50,8 @@ import com.kontenery.model.enums.now
 import com.kontenery.model.invoice.Invoice
 import com.kontenery.service.ParkingAppViewModel
 import com.kontenery.util.formatLocalDate
+import com.kontenery.util.lastSettlementMailDateLabel
+import com.kontenery.util.settlementMailControlsVisible
 import kotlinx.datetime.LocalDate
 
 @Composable
@@ -59,6 +67,13 @@ fun PaymentsMenu(
     val payments: List<Payment> = state.payments.filter { payment ->
         val ownerId = payment.fromClient?.id
         ownerId == null || ownerId == client?.id
+    }
+
+    val showSettlementMail = settlementMailControlsVisible()
+    LaunchedEffect(client?.id, showSettlementMail) {
+        if (showSettlementMail) {
+            client?.id?.let { viewModel.loadSettlementMailStatus(it) }
+        }
     }
 
     val financeYear: Int = state.financeYear ?: LocalDate.now().year
@@ -104,6 +119,16 @@ fun PaymentsMenu(
                         label = if (financeYear == LocalDate.now().year) "Saldo" else "Saldo na koniec $financeYear",
                         cents = ledger.closingCents,
                     )
+                    if (showSettlementMail) {
+                        SettlementMailActions(
+                            lastSentAt = state.lastSettlementMailSentAt,
+                            sending = state.settlementMailSending,
+                            enabled = client?.id != null,
+                            onSend = {
+                                client?.id?.let { viewModel.sendSettlementMail(it, financeYear) }
+                            },
+                        )
+                    }
                     ClientLedgerTable(viewModel, ledger)
                 }
             }
@@ -146,6 +171,60 @@ fun PaymentsMenu(
     }
 }
 
+
+@Composable
+fun SettlementMailActions(
+    lastSentAt: String?,
+    sending: Boolean,
+    enabled: Boolean,
+    onSend: () -> Unit,
+) {
+    var confirmVisible by remember { mutableStateOf(false) }
+
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Button(
+            onClick = { confirmVisible = true },
+            enabled = enabled && !sending,
+            modifier = Modifier.align(CenterVertically),
+        ) {
+            Text(if (sending) "Wysyłanie…" else "Wyślij rozliczenie")
+        }
+        Text(
+            text = "Ostatnia wysyłka: ${lastSettlementMailDateLabel(lastSentAt)}",
+            modifier = Modifier.align(CenterVertically),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+
+    if (confirmVisible) {
+        AlertDialog(
+            onDismissRequest = { confirmVisible = false },
+            title = { Text("Rozliczenie") },
+            text = { Text("Czy utworzyć i wysłać mail z rozliczeniem do tego klienta?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmVisible = false
+                        onSend()
+                    }
+                ) {
+                    Text("Potwierdź")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmVisible = false }) {
+                    Text("Zamknij")
+                }
+            },
+        )
+    }
+}
 
 @Composable
 fun LedgerBalanceLine(label: String, cents: Long) {
