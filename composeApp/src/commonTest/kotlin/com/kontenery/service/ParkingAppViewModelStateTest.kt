@@ -75,6 +75,18 @@ class ParkingAppViewModelStateTest {
     }
 
     @Test
+    fun settlementMailButtonAsksForConfirmationBeforeSend() {
+        val viewModel = testViewModel(
+            initialState = ParkingAppState(client = Client(id = 7, clientPrivate = ClientPersonalData(), isActive = true))
+        )
+
+        viewModel.confirmSendSettlementMail()
+        assertEquals("Rozliczenie", viewModel.state.value.confirmModal?.dialogTitle)
+        assertEquals(null, viewModel.state.value.lastSettlementMailSentAt)
+        assertFalse(viewModel.state.value.settlementMailSending)
+    }
+
+    @Test
     fun clientEventsUpdateClientStateThroughPublicViewModelMethod() {
         val viewModel = testViewModel(
             initialState = ParkingAppState(client = Client(clientPrivate = ClientPersonalData(), isActive = true))
