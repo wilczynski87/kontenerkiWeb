@@ -6,6 +6,7 @@ import com.kontenery.data.AuthState
 import com.kontenery.logDebug
 import com.kontenery.logError
 import com.kontenery.model.Client
+import com.kontenery.model.ClientOnList
 import com.kontenery.model.ClientBankAccount
 import com.kontenery.model.ClientCompanyData
 import com.kontenery.model.ClientEvent
@@ -76,6 +77,7 @@ class ParkingAppViewModel(
     private var currentPage = 0
     private var isLoading = false
     private var endReached = false
+    private var pendingClientsRefresh = false
     private val pageSize = 100
 
     init {
@@ -305,6 +307,9 @@ class ParkingAppViewModel(
     }
     fun goBack() {
         navigationController.goBack()
+        if (state.value.currentScreen == CurrentScreen.CLIENTS_LIST) {
+            refreshClientsList()
+        }
     }
     fun checkGoBack() {
         navigationController.checkGoBack()
@@ -347,6 +352,10 @@ class ParkingAppViewModel(
 //    }
 
     fun getClientsList(page: Int, size: Int) {
+        if (page == 0) {
+            refreshClientsList()
+            return
+        }
         if (isLoading || endReached) return
 
         coroutineScope.launch {
@@ -362,12 +371,7 @@ class ParkingAppViewModel(
                         endReached = true
                     } else {
                         _state.update { currentState ->
-                            val merged = (currentState.clients + newClients)
-                                .associateBy { it.id }
-                                .values
-                                .toList()
-
-                            currentState.copy( clients = merged )
+                            currentState.copy(clients = mergeClientList(currentState.clients, newClients))
                         }
                         currentPage++
                     }
@@ -383,6 +387,48 @@ class ParkingAppViewModel(
 
             } finally {
                 isLoading = false
+            }
+        }
+    }
+
+    /** Ponowne wejście na listę ma pokazać aktualne saldo, zaległości i ostatnią fakturę. */
+    fun refreshClientsList() {
+        if (isLoading) {
+            pendingClientsRefresh = true
+            return
+        }
+        coroutineScope.launch {
+            isLoading = true
+            pendingClientsRefresh = false
+            currentPage = 0
+            endReached = false
+            try {
+                val loaded = mutableListOf<ClientOnList>()
+                while (true) {
+                    logDebug("getClientsList", "refreshClientsList: $currentPage")
+                    val page = ApiClientsService.clients.getClientList(currentPage, pageSize)
+                    if (page.isEmpty()) break
+                    loaded += page
+                    currentPage++
+                }
+                endReached = true
+                _state.update { currentState ->
+                    currentState.copy(
+                        clients = mergeClientList(emptyList(), loaded),
+                        clientListError = false,
+                    )
+                }
+            } catch (e: Exception) {
+                println("refreshClientsList error: $e")
+                _state.update { currentState ->
+                    currentState.copy(clientListError = true)
+                }
+            } finally {
+                isLoading = false
+                if (pendingClientsRefresh) {
+                    pendingClientsRefresh = false
+                    refreshClientsList()
+                }
             }
         }
     }
@@ -726,12 +772,9 @@ class ParkingAppViewModel(
      */
 
     fun toClientList() {
-        // fech client data
-        getClientsList(0, 100)
-        // update state
+        refreshClientsList()
         _state.update { currentState ->
             currentState.copy(
-//                clients = clients,
                 currentScreen = CurrentScreen.CLIENTS_LIST
             )
         }
@@ -2068,6 +2111,11 @@ class ParkingAppViewModel(
         toClientList()
     }
 }
+
+internal fun mergeClientList(
+    current: List<ClientOnList>,
+    fresh: List<ClientOnList>,
+): List<ClientOnList> = (current + fresh).associateBy { it.id }.values.toList()
 
 private fun isSecureStorageFailure(error: Throwable): Boolean {
     var current: Throwable? = error

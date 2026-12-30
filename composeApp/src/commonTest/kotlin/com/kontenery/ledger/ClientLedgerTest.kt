@@ -27,29 +27,29 @@ class ClientLedgerTest {
         )
 
         assertEquals(2, ledger.months.size)
-        assertEquals("wrzesień 2025", ledger.months[0].title)
-        assertEquals(156825L, ledger.months[0].invoiceSumCents)
-        assertEquals(50000L, ledger.months[0].paymentSumCents)
-        assertEquals("październik 2025", ledger.months[1].title)
-        assertEquals(0L, ledger.months[1].invoiceSumCents)
-        assertEquals(200000L, ledger.months[1].paymentSumCents)
+        assertEquals("październik 2025", ledger.months[0].title)
+        assertEquals(0L, ledger.months[0].invoiceSumCents)
+        assertEquals(200000L, ledger.months[0].paymentSumCents)
+        assertEquals("wrzesień 2025", ledger.months[1].title)
+        assertEquals(156825L, ledger.months[1].invoiceSumCents)
+        assertEquals(50000L, ledger.months[1].paymentSumCents)
 
-        val september = ledger.months[0].rows
+        val october = ledger.months[0].rows.single()
+        assertEquals(93175L, october.balanceCents)
+        assertEquals(ledger.closingCents, october.balanceCents)
+        assertEquals(93175L, ledger.months[0].balanceCents)
+        assertEquals(LedgerBalanceTone.POSITIVE, ledgerBalanceTone(ledger.months[0].balanceCents))
+        assertEquals("931,75", october.balanceCents.toPolishAmount())
+
+        val september = ledger.months[1].rows
         assertEquals(-156825L, september[0].balanceCents)
         assertEquals(156825L, september[0].invoiceCents)
         assertNull(september[0].paymentCents)
         assertEquals(-106825L, september[1].balanceCents)
         assertNull(september[1].invoiceCents)
         assertEquals(50000L, september[1].paymentCents)
-        assertEquals(-106825L, ledger.months[0].balanceCents)
-        assertEquals(LedgerBalanceTone.NEGATIVE, ledgerBalanceTone(ledger.months[0].balanceCents))
-
-        val october = ledger.months[1].rows.single()
-        assertEquals(93175L, october.balanceCents)
-        assertEquals(ledger.closingCents, october.balanceCents)
-        assertEquals(93175L, ledger.months[1].balanceCents)
-        assertEquals(LedgerBalanceTone.POSITIVE, ledgerBalanceTone(ledger.months[1].balanceCents))
-        assertEquals("931,75", october.balanceCents.toPolishAmount())
+        assertEquals(-106825L, ledger.months[1].balanceCents)
+        assertEquals(LedgerBalanceTone.NEGATIVE, ledgerBalanceTone(ledger.months[1].balanceCents))
     }
 
     @Test
@@ -63,11 +63,42 @@ class ClientLedgerTest {
         )
 
         assertEquals(-60000L, ledger.openingCents)
-        assertEquals(-80000L, ledger.months[0].rows.single().balanceCents)
-        assertEquals(-80000L, ledger.months[0].balanceCents)
-        assertEquals(20000L, ledger.months[1].rows.single().balanceCents)
-        assertEquals(20000L, ledger.months[1].balanceCents)
+        assertEquals("luty 2026", ledger.months[0].title)
+        assertEquals(20000L, ledger.months[0].rows.single().balanceCents)
+        assertEquals(20000L, ledger.months[0].balanceCents)
+        assertEquals("styczeń 2026", ledger.months[1].title)
+        assertEquals(-80000L, ledger.months[1].rows.single().balanceCents)
+        assertEquals(-80000L, ledger.months[1].balanceCents)
         assertEquals(ledger.closingCents, 20000L)
+        assertEquals(ledger.closingCents, ledger.months[0].rows.last().balanceCents)
+    }
+
+    @Test
+    fun newerMonthIsShownFirstAndRowsInsideMonthStayOldestFirst() {
+        val ledger = buildClientLedger(
+            events = listOf(
+                event(LocalDate(2026, 1, 5), LedgerKind.INVOICE, "faktura 1/1/2026", 10000),
+                event(LocalDate(2026, 1, 20), LedgerKind.PAYMENT, "przelew", 4000),
+                event(LocalDate(2026, 2, 3), LedgerKind.INVOICE, "faktura 1/2/2026", 10000),
+                event(LocalDate(2026, 2, 10), LedgerKind.PAYMENT, "gotówka", 2000),
+            ),
+        )
+
+        assertEquals(listOf("luty 2026", "styczeń 2026"), ledger.months.map { it.title })
+        assertEquals(
+            listOf("faktura 1/2/2026", "gotówka"),
+            ledger.months[0].rows.map { it.description },
+        )
+        assertEquals(
+            listOf("faktura 1/1/2026", "przelew"),
+            ledger.months[1].rows.map { it.description },
+        )
+        assertEquals(-10000L, ledger.months[1].rows[0].balanceCents)
+        assertEquals(-6000L, ledger.months[1].rows[1].balanceCents)
+        assertEquals(-16000L, ledger.months[0].rows[0].balanceCents)
+        assertEquals(-14000L, ledger.months[0].rows[1].balanceCents)
+        assertEquals(-14000L, ledger.closingCents)
+        assertEquals(ledger.months[0].balanceCents, ledger.closingCents)
     }
 
     @Test
