@@ -127,10 +127,15 @@ fun buildClientLedger(
             balanceCents = balance,
         )
     }
+    // Saldo liczone chronologicznie. Na ekranie nowszy miesiąc jest wyżej,
+    // a wiersze w miesiącu zostają od najstarszego, żeby kolumna salda szła w dół.
     val months = rows
         .groupBy { it.date.year to it.date.month.number }
         .entries
-        .sortedWith(compareBy({ it.key.first }, { it.key.second }))
+        .sortedWith(
+            compareByDescending<Map.Entry<Pair<Int, Int>, List<LedgerRow>>> { it.key.first }
+                .thenByDescending { it.key.second },
+        )
         .map { (key, monthRows) ->
             LedgerMonth(
                 year = key.first,

@@ -2,7 +2,9 @@ package com.kontenery.service
 
 import com.kontenery.model.Client
 import com.kontenery.model.ClientEvent
+import com.kontenery.model.ClientOnList
 import com.kontenery.model.ClientPersonalData
+import kotlinx.datetime.LocalDate
 import com.kontenery.model.enums.CurrentScreen
 import com.kontenery.model.enums.InvoiceType
 import com.kontenery.model.invoice.Position
@@ -84,6 +86,29 @@ class ParkingAppViewModelStateTest {
         assertEquals("Rozliczenie", viewModel.state.value.confirmModal?.dialogTitle)
         assertEquals(null, viewModel.state.value.lastSettlementMailSentAt)
         assertFalse(viewModel.state.value.settlementMailSending)
+    }
+
+    @Test
+    fun refreshedClientListKeepsNewBalanceAndLastInvoice() {
+        val stale = ClientOnList(
+            id = 7,
+            name = "Anna",
+            paymentsOverdue = -100.0,
+            contracts = listOf("plac"),
+            active = true,
+            invoice = true,
+            lastBill = LocalDate(2026, 1, 1),
+        )
+        val fresh = stale.copy(
+            paymentsOverdue = 50.0,
+            lastBill = LocalDate(2026, 2, 1),
+        )
+
+        val merged = mergeClientList(listOf(stale), listOf(fresh))
+
+        assertEquals(1, merged.size)
+        assertEquals(50.0, merged.single().paymentsOverdue)
+        assertEquals(LocalDate(2026, 2, 1), merged.single().lastBill)
     }
 
     @Test
