@@ -1916,6 +1916,105 @@ class ParkingAppViewModel(
 
     }
 
+    fun toPriceIncreaseMail() {
+        getClientsList(0, 100)
+        _state.update { currentState ->
+            currentState.copy(
+                currentScreen = CurrentScreen.PRICE_INCREASE_MAIL,
+                priceIncrease = currentState.priceIncrease.copy(error = null),
+            )
+        }
+        updateSubheading("Mail o podwyżce")
+    }
+
+    fun selectPriceIncreaseClient(client: com.kontenery.model.ClientOnList) {
+        _state.update { currentState ->
+            currentState.copy(
+                priceIncrease = currentState.priceIncrease.copy(
+                    clientId = client.id,
+                    clientName = client.name,
+                    preview = null,
+                    result = null,
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    fun updatePriceIncreaseUrl(url: String) {
+        _state.update { currentState ->
+            currentState.copy(
+                priceIncrease = currentState.priceIncrease.copy(
+                    inflationUrl = url,
+                    preview = null,
+                    result = null,
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    fun updatePriceIncreasePercent(percent: String) {
+        _state.update { currentState ->
+            currentState.copy(
+                priceIncrease = currentState.priceIncrease.copy(
+                    percent = percent,
+                    preview = null,
+                    result = null,
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    fun previewPriceIncreaseMail() {
+        val form = state.value.priceIncrease
+        val clientId = form.clientId ?: return
+        coroutineScope.launch {
+            _state.update { it.copy(priceIncrease = it.priceIncrease.copy(loading = true, error = null, result = null)) }
+            try {
+                val preview = ApiClientsService.priceIncrease.preview(clientId, form.percent, form.inflationUrl)
+                _state.update {
+                    it.copy(priceIncrease = it.priceIncrease.copy(loading = false, preview = preview, error = null))
+                }
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        priceIncrease = it.priceIncrease.copy(
+                            loading = false,
+                            preview = null,
+                            error = e.message ?: "Nie udało się przygotować podglądu",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun sendPriceIncreaseMail() {
+        val form = state.value.priceIncrease
+        val clientId = form.clientId ?: return
+        coroutineScope.launch {
+            _state.update { it.copy(priceIncrease = it.priceIncrease.copy(loading = true, error = null)) }
+            try {
+                val result = ApiClientsService.priceIncrease.send(clientId, form.percent, form.inflationUrl)
+                _state.update {
+                    it.copy(priceIncrease = it.priceIncrease.copy(loading = false, result = result, error = null))
+                }
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        priceIncrease = it.priceIncrease.copy(
+                            loading = false,
+                            result = null,
+                            error = e.message ?: "Nie udało się wysłać maila o podwyżce",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
     fun onFinanceYearChange(year: Int) {
         coroutineScope.launch {
             fetchListClientsFinance(0, 100, startOfYear(year), endOfYear(year))

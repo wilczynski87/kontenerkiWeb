@@ -10,6 +10,8 @@ import com.kontenery.model.Payment
 import com.kontenery.model.PaymentDto
 import com.kontenery.model.PaymentsListForFinanceTable
 import com.kontenery.model.PrevYearBalance
+import com.kontenery.model.PriceIncreasePreviewResponse
+import com.kontenery.model.PriceIncreaseSendResponse
 import com.kontenery.model.Product
 import com.kontenery.model.Reading
 import com.kontenery.model.Submeter
@@ -73,7 +75,22 @@ data class ParkingAppState(
     val financeTable: List<TableRowFinance> = listOf(),
     /** MagazynkiFat: cron auto-send of periodic invoices (1st of month). null = not loaded yet. */
     val periodicAutoSendEnabled: Boolean? = null,
+    val priceIncrease: PriceIncreaseFormState = PriceIncreaseFormState(),
 )
+
+data class PriceIncreaseFormState(
+    val clientId: Long? = null,
+    val clientName: String? = null,
+    val inflationUrl: String = "",
+    val percent: String = "",
+    val loading: Boolean = false,
+    val error: String? = null,
+    val preview: PriceIncreasePreviewResponse? = null,
+    val result: PriceIncreaseSendResponse? = null,
+) {
+    val canSubmit: Boolean
+        get() = clientId != null && inflationUrl.isNotBlank() && percent.isNotBlank()
+}
 
 data class SubmitContent(
     val isLoading: Boolean = false,

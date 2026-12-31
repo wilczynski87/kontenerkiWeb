@@ -220,6 +220,14 @@ fun Drawer(
                     }
                 )
                 NavigationDrawerItem(
+                    label = { Text(text = "Mail o podwyżce") },
+                    selected = false,
+                    onClick = {
+                        toggleDrawer(scope, drawerState)
+                        viewModel.toPriceIncreaseMail()
+                    }
+                )
+                NavigationDrawerItem(
                     label = { Text(text = "Media") },
                     selected = false,
                     onClick = {
