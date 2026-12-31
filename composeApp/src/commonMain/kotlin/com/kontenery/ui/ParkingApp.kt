@@ -195,6 +195,13 @@ fun ParkingApp(
                                 modifier = modifier.padding(innerPadding)
                             )
                         }
+
+                        CurrentScreen.PRICE_INCREASE_MAIL -> {
+                            PriceIncreaseMailScreen(
+                                viewModel = viewModel,
+                                modifier = modifier.padding(innerPadding)
+                            )
+                        }
                     }
                 }
 

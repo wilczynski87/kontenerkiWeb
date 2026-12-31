@@ -32,5 +32,6 @@ object ApiClientsService {
     val auth by lazy { ApiAuth(tokenManager, httpClient, noAuthHttpClient) }
     val csvPayments by lazy { ApiCsvPayments(httpClient) }
     val utilities by lazy { ApiUtilities(httpClient) }
+    val priceIncrease by lazy { ApiPriceIncrease(httpClient) }
     val healthCheck by lazy { ApiHealthCheck() }
 }
